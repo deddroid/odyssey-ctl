@@ -25,7 +25,10 @@ pub enum Cmd {
     Show,
     Quit,
     /// Apply the preset with this name.
-    Preset(String),
+    Preset {
+        name: String,
+        show_if_missing: bool,
+    },
     /// A window got the focus (class and title), reported by the KWin script.
     #[cfg(target_os = "linux")]
     Window {
@@ -160,7 +163,11 @@ pub fn spawn_tray(tx: Sender<Cmd>, labels: Labels) {
             let _ = self.tx.send(Cmd::Show);
         }
         fn menu_about_to_show(&mut self) {
-            // Presets may have been edited in the window since the last time.
+            // Settings and presets may have changed since the menu was last opened.
+            let lang = crate::settings::Settings::load().language;
+            self.labels.show = crate::i18n::tr(lang, "tray.show");
+            self.labels.quit = crate::i18n::tr(lang, "tray.quit");
+            self.labels.presets = crate::i18n::tr(lang, "nav.presets");
             self.preset_names = Presets::load().list.into_iter().map(|p| p.name).collect();
         }
         fn menu(&self) -> Vec<ksni::MenuItem<Self>> {
@@ -179,7 +186,15 @@ pub fn spawn_tray(tx: Sender<Cmd>, labels: Labels) {
                 let presets = self
                     .preset_names
                     .iter()
-                    .map(|n| item(n.clone(), Cmd::Preset(n.clone())))
+                    .map(|n| {
+                        item(
+                            n.clone(),
+                            Cmd::Preset {
+                                name: n.clone(),
+                                show_if_missing: true,
+                            },
+                        )
+                    })
                     .collect();
                 items.push(
                     SubMenu {
@@ -442,7 +457,10 @@ pub fn spawn_tray(tx: Sender<Cmd>, labels: Labels) {
                     } else if let Some((_, name)) =
                         presets.iter().find(|(item, _)| ev.id == *item.id())
                     {
-                        Cmd::Preset(name.clone())
+                        Cmd::Preset {
+                            name: name.clone(),
+                            show_if_missing: true,
+                        }
                     } else {
                         continue;
                     };
