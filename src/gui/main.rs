@@ -233,7 +233,9 @@ fn main() -> eframe::Result {
                 name,
                 show_if_missing,
             }) => {
-                visible = apply_preset_headless(args.bus, &name).is_err() && show_if_missing;
+                if apply_preset_headless(args.bus, &name).is_err() && show_if_missing {
+                    visible = true;
+                }
             }
             #[cfg(target_os = "linux")]
             Ok(Cmd::Window { .. } | Cmd::Windows(_)) => {}
