@@ -6,6 +6,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- Settings → About now shows what the app does, the license, the credits, links to the GitHub
+  page, the reference projects and the issue form, and the note that the project is not
+  affiliated with Samsung.
+
 ### Verified on hardware
 - G60SD, firmware 1006.0: CoreSync takes its colour from the centre of the picture only (an
   averaged central window; bands along the edges have no effect) and drives all LEDs with that
