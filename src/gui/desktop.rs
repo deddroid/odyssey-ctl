@@ -530,6 +530,24 @@ fn platform_autostart(_enabled: bool, _exe: &std::path::Path) -> std::io::Result
     Ok(())
 }
 
+// ---- links -------------------------------------------------------------------
+
+/// Opens `url` in the default browser. eframe is built without its `links` feature (it would
+/// pull in the `webbrowser` crate), so egui hyperlinks cannot open anything on their own.
+pub fn open_url(url: &str) -> std::io::Result<()> {
+    #[cfg(windows)]
+    let opener = "explorer";
+    #[cfg(target_os = "macos")]
+    let opener = "open";
+    #[cfg(not(any(windows, target_os = "macos")))]
+    let opener = "xdg-open";
+    let mut child = std::process::Command::new(opener).arg(url).spawn()?;
+    // Reap the opener when it exits; its status says nothing useful (explorer returns 1 on
+    // success), so it is not reported.
+    std::thread::spawn(move || child.wait());
+    Ok(())
+}
+
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;

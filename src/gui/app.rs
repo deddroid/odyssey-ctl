@@ -1812,12 +1812,61 @@ impl App {
                 self.save_settings();
             }
         });
-        let (title, hint) = (self.t("card.about"), self.t("card.about.hint"));
+        let title = self.t("card.about");
+        let hint = format!(
+            "{} {}",
+            self.t("card.about.hint"),
+            self.t("about.trademark")
+        );
+        let mut link_error = None;
         theme::group(ui, &title, Some(&hint), |ui| {
+            egui::Frame::new()
+                .inner_margin(egui::Margin::symmetric(8, 10))
+                .show(ui, |ui| {
+                    ui.add(egui::Label::new(self.t("about.description")).wrap());
+                });
             theme::row(ui, &self.t("row.version"), |ui| {
                 ui.label(concat!("odyssey-ctl ", env!("CARGO_PKG_VERSION")));
             });
+            theme::row(ui, &self.t("row.license"), |ui| {
+                ui.label(env!("CARGO_PKG_LICENSE"));
+            });
+            theme::row(ui, &self.t("row.credits"), |ui| {
+                ui.label("deddroid · Claude (Anthropic)");
+            });
+            const REPOSITORY: &str = env!("CARGO_PKG_REPOSITORY");
+            let links = [
+                (
+                    "row.references",
+                    self.t("about.in_readme"),
+                    format!("{REPOSITORY}#credits"),
+                ),
+                (
+                    "row.github",
+                    REPOSITORY
+                        .trim_start_matches("https://github.com/")
+                        .to_string(),
+                    REPOSITORY.to_string(),
+                ),
+                (
+                    "row.report",
+                    self.t("about.new_issue"),
+                    format!("{REPOSITORY}/issues/new/choose"),
+                ),
+            ];
+            for (label, text, url) in links {
+                theme::row(ui, &self.t(label), |ui| {
+                    if ui.link(text).clicked()
+                        && let Err(e) = desktop::open_url(&url)
+                    {
+                        link_error = Some(e.to_string());
+                    }
+                });
+            }
         });
+        if let Some(e) = link_error {
+            self.message = Some(Message::Error(e));
+        }
     }
 }
 
