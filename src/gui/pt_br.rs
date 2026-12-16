@@ -50,6 +50,9 @@ fn pt_br(key: &str) -> Option<&'static str> {
         "loaded" => "Configurações lidas do monitor.",
         "connected" => "Conectado",
         "disconnected" => "Desconectado",
+        "preferred_monitor_missing" => {
+            "O último monitor selecionado não está conectado. Escolha um monitor na página Monitor."
+        }
         "demo_mode" => "Modo de demonstração",
         "no_data" => "ainda não lido",
         "not_supported" => "não compatível",

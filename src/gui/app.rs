@@ -15,7 +15,7 @@ use odyssey_ctl::pip::{self, Channel, Source};
 use odyssey_ctl::presets as preset_logic;
 
 use crate::i18n::{Lang, tr};
-use crate::settings::{Settings, ThemeChoice};
+use crate::settings::{PreferredMonitorMissing, Settings, ThemeChoice};
 use crate::theme::{self, dim, palette};
 use crate::worker::{Action, Reply, Request, Worker};
 #[cfg(target_os = "linux")]
@@ -122,8 +122,8 @@ pub struct App {
     rule_picker_open: bool,
     /// Preset waiting for the second click on "Delete".
     confirm_delete: Option<usize>,
-    /// Bus the worker opens (None = the first Samsung monitor).
-    bus: Option<u32>,
+    /// Bus the worker opens (None = the first Samsung monitor), or a blocked selection.
+    bus: Result<Option<u32>, PreferredMonitorMissing>,
     aim_position: Option<Position>,
     /// The icon changed: read the position again, keeping the old one on screen meanwhile.
     aim_refresh: bool,
@@ -171,9 +171,13 @@ impl App {
         });
         let mut app = App {
             shell,
-            worker: Worker::spawn(cc.egui_ctx.clone(), bus),
+            worker: Worker::spawn(cc.egui_ctx.clone(), bus.ok().flatten()),
             settings,
-            page: Page::Picture,
+            page: if bus.is_err() {
+                Page::Monitor
+            } else {
+                Page::Picture
+            },
             name: None,
             caps: None,
             values: BTreeMap::new(),
@@ -243,7 +247,11 @@ impl App {
             self.settings.preferred_monitor = Some(display.identity.clone());
             self.save_settings();
         }
-        self.bus = Some(bus);
+        self.connect_monitor(ctx, bus);
+    }
+
+    fn connect_monitor(&mut self, ctx: &egui::Context, bus: u32) {
+        self.bus = Ok(Some(bus));
         self.worker = Worker::spawn(ctx.clone(), Some(bus));
         self.in_flight.clear();
         self.values.clear();
@@ -277,6 +285,9 @@ impl App {
     }
 
     fn request(&mut self, r: Request) {
+        if self.bus.is_err() && !matches!(r, Request::Discover) {
+            return;
+        }
         self.in_flight.push_back(r.writes());
         self.worker.send(r);
     }
@@ -316,7 +327,7 @@ impl App {
         }
     }
 
-    fn poll_worker(&mut self) {
+    fn poll_worker(&mut self, ctx: &egui::Context) {
         while let Some(reply) = self.worker.try_recv() {
             self.in_flight.pop_front();
             match reply {
@@ -440,7 +451,14 @@ impl App {
                     }
                     self.reread(&["lighting-effect", "lighting-color"]);
                 }
-                Reply::Displays(list) => self.displays = Some(list),
+                Reply::Displays(list) => {
+                    if self.bus.is_err()
+                        && let Ok(Some(bus)) = self.settings.select_bus(None, &list)
+                    {
+                        self.connect_monitor(ctx, bus);
+                    }
+                    self.displays = Some(list);
+                }
                 Reply::Failed { message, lost } => {
                     if lost {
                         self.connected = false;
@@ -568,7 +586,11 @@ impl App {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let refresh = egui::Button::new(format!("⟳ {}", self.t("refresh")));
                 if ui.add_enabled(!self.busy(), refresh).clicked() {
-                    self.load(false);
+                    if self.bus.is_err() {
+                        self.request(Request::Discover);
+                    } else {
+                        self.load(false);
+                    }
                 }
                 if self.busy() {
                     ui.spinner();
@@ -576,6 +598,15 @@ impl App {
             });
         });
         let p = palette(ui);
+        if self.bus.is_err() {
+            ui.label(
+                RichText::new(self.t(PreferredMonitorMissing::MESSAGE_KEY))
+                    .color(p.err)
+                    .small(),
+            );
+            ui.add_space(4.0);
+            return;
+        }
         let mut clear = false;
         match &self.message {
             Some(Message::Loaded(at)) if at.elapsed() < Duration::from_secs(5) => {
@@ -1714,9 +1745,9 @@ impl App {
                 }
                 Some(list) => {
                     // Without --bus the worker opens the first Samsung monitor.
-                    let current = self
-                        .bus
-                        .or_else(|| list.iter().find(|d| d.samsung).map(|d| d.bus));
+                    let current = self.bus.ok().and_then(|bus| {
+                        bus.or_else(|| list.iter().find(|d| d.samsung).map(|d| d.bus))
+                    });
                     for d in list {
                         theme::row(ui, &d.name, |ui| {
                             if current == Some(d.bus) {
@@ -1998,7 +2029,7 @@ fn aim_icon_textures(ctx: &egui::Context) -> Vec<egui::TextureHandle> {
 
 impl eframe::App for App {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
-        self.poll_worker();
+        self.poll_worker(ui.ctx());
         self.poll_tray();
         let ctx = ui.ctx().clone();
         self.screenshot_step(&ctx);

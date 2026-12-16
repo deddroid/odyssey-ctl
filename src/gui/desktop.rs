@@ -25,7 +25,10 @@ pub enum Cmd {
     Show,
     Quit,
     /// Apply the preset with this name.
-    Preset(String),
+    Preset {
+        name: String,
+        show_if_missing: bool,
+    },
     /// A window got the focus (class and title), reported by the KWin script.
     #[cfg(target_os = "linux")]
     Window {
@@ -183,7 +186,15 @@ pub fn spawn_tray(tx: Sender<Cmd>, labels: Labels) {
                 let presets = self
                     .preset_names
                     .iter()
-                    .map(|n| item(n.clone(), Cmd::Preset(n.clone())))
+                    .map(|n| {
+                        item(
+                            n.clone(),
+                            Cmd::Preset {
+                                name: n.clone(),
+                                show_if_missing: true,
+                            },
+                        )
+                    })
                     .collect();
                 items.push(
                     SubMenu {
@@ -446,7 +457,10 @@ pub fn spawn_tray(tx: Sender<Cmd>, labels: Labels) {
                     } else if let Some((_, name)) =
                         presets.iter().find(|(item, _)| ev.id == *item.id())
                     {
-                        Cmd::Preset(name.clone())
+                        Cmd::Preset {
+                            name: name.clone(),
+                            show_if_missing: true,
+                        }
                     } else {
                         continue;
                     };

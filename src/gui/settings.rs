@@ -1,10 +1,18 @@
 //! Application settings (not monitor settings), stored in `<config dir>/odyssey-ctl/settings.toml`.
 
 use eframe::egui;
+use odyssey_ctl::actions::{self, DisplayInfo};
 use odyssey_ctl::config::{load_toml, save_toml};
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Lang;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PreferredMonitorMissing;
+
+impl PreferredMonitorMissing {
+    pub const MESSAGE_KEY: &str = "preferred_monitor_missing";
+}
 
 /// Light or dark, or whatever the system uses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,28 +80,36 @@ impl Default for Settings {
 }
 
 impl Settings {
-    /// An absent preferred monitor must never fall back to a different display.
+    /// Resolve a monitor using a snapshot of the connected displays.
     pub fn select_bus(
         &self,
         explicit: Option<u32>,
-        displays: &[odyssey_ctl::actions::DisplayInfo],
-    ) -> Option<u32> {
-        explicit.or_else(|| {
-            self.preferred_monitor.as_ref().map(|id| {
-                displays
-                    .iter()
-                    .find(|d| &d.identity == id)
-                    .map(|d| d.bus)
-                    .unwrap_or(u32::MAX)
-            })
-        })
+        displays: &[DisplayInfo],
+    ) -> Result<Option<u32>, PreferredMonitorMissing> {
+        let Some(id) = &self.preferred_monitor else {
+            return Ok(explicit);
+        };
+        if explicit.is_some() {
+            return Ok(explicit);
+        }
+        if let Some(display) = displays.iter().find(|d| &d.identity == id) {
+            return Ok(Some(display.bus));
+        }
+        let mut samsung = displays.iter().filter(|d| d.samsung);
+        match (samsung.next(), samsung.next()) {
+            (Some(display), None) => Ok(Some(display.bus)),
+            _ => Err(PreferredMonitorMissing),
+        }
     }
 
-    pub fn resolve_bus(&self, explicit: Option<u32>) -> Option<u32> {
+    pub fn resolve_bus(
+        &self,
+        explicit: Option<u32>,
+    ) -> Result<Option<u32>, PreferredMonitorMissing> {
         if explicit.is_some() || self.preferred_monitor.is_none() {
-            explicit
+            Ok(explicit)
         } else {
-            self.select_bus(None, &odyssey_ctl::actions::discover())
+            self.select_bus(None, &actions::discover())
         }
     }
 
@@ -110,25 +126,51 @@ impl Settings {
 mod tests {
     use super::*;
 
-    #[test]
-    fn restores_identity_after_bus_changes_and_never_selects_another_monitor() {
-        use odyssey_ctl::actions::DisplayInfo;
-        let mut s = Settings::default();
-        s.preferred_monitor = Some("selected-serial".into());
-        let display = |bus, identity: &str| DisplayInfo {
+    fn display(bus: u32, identity: &str, samsung: bool) -> DisplayInfo {
+        DisplayInfo {
             bus,
             identity: identity.into(),
             name: "monitor".into(),
-            samsung: true,
+            samsung,
+        }
+    }
+
+    #[test]
+    fn restores_identity_after_bus_changes_and_honors_an_explicit_bus() {
+        let s = Settings {
+            preferred_monitor: Some("selected-serial".into()),
+            ..Settings::default()
         };
-        assert_eq!(
-            s.select_bus(None, &[display(3, "other"), display(9, "selected-serial")]),
-            Some(9)
-        );
-        assert_eq!(s.select_bus(None, &[display(3, "other")]), Some(u32::MAX));
-        assert_eq!(s.select_bus(Some(3), &[]), Some(3));
+        let displays = [
+            display(3, "other", true),
+            display(9, "selected-serial", true),
+        ];
+        assert_eq!(s.select_bus(None, &displays), Ok(Some(9)));
+        assert_eq!(s.select_bus(Some(3), &displays), Ok(Some(3)));
         let restored: Settings = toml::from_str(&toml::to_string(&s).unwrap()).unwrap();
         assert_eq!(restored.preferred_monitor, s.preferred_monitor);
+    }
+
+    #[test]
+    fn missing_preferred_monitor_only_falls_back_to_a_single_samsung() {
+        let s = Settings {
+            preferred_monitor: Some("connector:DP-1".into()),
+            ..Settings::default()
+        };
+        let displays = [
+            display(3, "other", false),
+            display(7, "connector:DP-2", true),
+            display(9, "another-samsung", true),
+        ];
+        assert_eq!(s.select_bus(None, &displays[..2]), Ok(Some(7)));
+        assert_eq!(s.select_bus(None, &displays), Err(PreferredMonitorMissing));
+        assert_eq!(
+            s.select_bus(None, &displays[..1]),
+            Err(PreferredMonitorMissing)
+        );
+        assert_eq!(s.select_bus(None, &[]), Err(PreferredMonitorMissing));
+        assert_eq!(s.select_bus(Some(3), &[]), Ok(Some(3)));
+        assert_eq!(Settings::default().select_bus(None, &displays), Ok(None));
     }
 
     #[test]

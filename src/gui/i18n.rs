@@ -1,4 +1,4 @@
-//! English / Italian strings for the GUI.
+//! English, Italian and Brazilian Portuguese strings for the GUI.
 
 use serde::{Deserialize, Serialize};
 
@@ -14,7 +14,8 @@ pub enum Lang {
 impl Lang {
     pub const ALL: [Lang; 3] = [Lang::En, Lang::It, Lang::PtBr];
 
-    /// Italian when the system locale is Italian, English otherwise.
+    /// Italian for Italian locales, Brazilian Portuguese for all Portuguese locales
+    /// (including `pt_PT`), and English otherwise.
     pub fn from_env() -> Self {
         let locale = std::env::var("LC_ALL")
             .or_else(|_| std::env::var("LANG"))
@@ -177,6 +178,11 @@ const STRINGS: &[(&str, &str, &str)] = &[
     ),
     ("connected", "Connected", "Connesso"),
     ("disconnected", "Not connected", "Non connesso"),
+    (
+        "preferred_monitor_missing",
+        "The last selected monitor is not connected. Choose a monitor on the Monitor page.",
+        "L'ultimo monitor selezionato non è collegato. Scegli un monitor nella pagina Monitor.",
+    ),
     ("demo_mode", "Demo mode", "Modalità demo"),
     ("no_data", "not read yet", "non ancora letto"),
     ("not_supported", "not supported", "non supportata"),
