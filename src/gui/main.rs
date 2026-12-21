@@ -23,7 +23,7 @@ use odyssey_ctl::{actions, presets as preset_logic};
 
 use desktop::{Cmd, Labels, Shell};
 use i18n::tr;
-use settings::Settings;
+use settings::{PreferredMonitorMissing, Settings};
 
 #[derive(Parser)]
 #[command(version, about = "Graphical control for Samsung Odyssey monitors")]
@@ -52,24 +52,38 @@ fn native_options() -> eframe::NativeOptions {
 }
 
 /// Applies a preset chosen from the tray while no window is open.
-fn apply_preset_headless(bus: Option<u32>, name: &str) {
+fn apply_preset_headless(
+    explicit_bus: Option<u32>,
+    name: &str,
+) -> Result<(), PreferredMonitorMissing> {
     let Some(preset) = preset_logic::Presets::load()
         .list
         .into_iter()
         .find(|p| p.name == name)
     else {
-        return;
+        return Ok(());
     };
+    let settings = Settings::load();
+    let bus = settings.resolve_bus(explicit_bus).inspect_err(|_| {
+        eprintln!(
+            "preset {name}: {}",
+            tr(settings.language, PreferredMonitorMissing::MESSAGE_KEY)
+        );
+    })?;
     match actions::open(bus) {
         Ok(mut opened) => {
-            let allow = Settings::load().allow_unverified;
-            let report = preset_logic::apply(opened.monitor.as_mut(), &preset.values, allow);
+            let report = preset_logic::apply(
+                opened.monitor.as_mut(),
+                &preset.values,
+                settings.allow_unverified,
+            );
             for (f, e) in report.failed {
                 eprintln!("preset {name}: {}: {e}", f.name);
             }
         }
         Err(e) => eprintln!("preset {name}: {e}"),
     }
+    Ok(())
 }
 
 /// Runs the GUI. With the tray enabled, closing the window keeps the program in the tray: the
@@ -160,7 +174,10 @@ fn main() -> eframe::Result {
                                 if settings.per_app && window_preset.as_deref() != Some(name) =>
                             {
                                 window_preset = Some(name.to_string());
-                                Cmd::Preset(name.to_string())
+                                Cmd::Preset {
+                                    name: name.to_string(),
+                                    show_if_missing: false,
+                                }
                             }
                             _ => continue,
                         }
@@ -176,7 +193,7 @@ fn main() -> eframe::Result {
                         shell.quit.store(true, Ordering::SeqCst);
                         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
                     }
-                    (Cmd::Preset(name), Some(ctx)) => {
+                    (Cmd::Preset { name, .. }, Some(ctx)) => {
                         if let Ok(mut q) = shell.preset_requests.lock() {
                             q.push(name);
                         }
@@ -212,7 +229,14 @@ fn main() -> eframe::Result {
         visible = false;
         match main_rx.recv() {
             Ok(Cmd::Show) => visible = true,
-            Ok(Cmd::Preset(name)) => apply_preset_headless(args.bus, &name),
+            Ok(Cmd::Preset {
+                name,
+                show_if_missing,
+            }) => {
+                if apply_preset_headless(args.bus, &name).is_err() && show_if_missing {
+                    visible = true;
+                }
+            }
             #[cfg(target_os = "linux")]
             Ok(Cmd::Window { .. } | Cmd::Windows(_)) => {}
             Ok(Cmd::Quit) | Err(_) => return Ok(()),
