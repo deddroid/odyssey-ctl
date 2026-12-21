@@ -11,7 +11,7 @@ All notable changes to this project are documented here. The format follows
   page, the reference projects and the issue form, and the note that the project is not
   affiliated with Samsung.
 - Brazilian Portuguese translation and remembered monitor selection for the desktop window and
-  tray presets.
+  tray presets (#14, thanks @beemote-dev).
 
 ### Verified on hardware
 - G60SD, firmware 1006.0: CoreSync takes its colour from the centre of the picture only (an
